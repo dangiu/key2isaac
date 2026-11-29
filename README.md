@@ -61,3 +61,16 @@ This builds `bin\key2isaac.exe`, `bin\dll\xinput1_4.dll` and two test tools in `
 
 MIT. The repository contains no game code or assets: only addresses and descriptions of how
 the game's input code behaves.
+
+## Not affiliated
+
+key2isaac is an unofficial fan project. It is not affiliated with, endorsed by, or sponsored by
+Edmund McMillen, Nicalis, or anyone else involved in making The Binding of Isaac. "The Binding
+of Isaac" and "Repentance" are trademarks of their respective owners, used here only to say which
+game key2isaac works with. All of key2isaac's art is original.
+
+## Thanks
+
+[REPENTOGON](https://github.com/TeamREPENTOGON/REPENTOGON)'s reverse-engineering of the game was a
+useful map when finding the game's input code (see `re/input-internals.md`). key2isaac uses none
+of its code and does not need it installed.

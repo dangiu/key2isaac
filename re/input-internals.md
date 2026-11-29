@@ -4,6 +4,11 @@ How it was analysed (Ghidra, scripts in `scripts/`, the no-return pitfall) and h
 new build: `PORTING.md`. Addresses are Ghidra addresses (image base 0x400000) for this exact
 build; RTTI names are stable across builds.
 
+Credit: [REPENTOGON](https://github.com/TeamREPENTOGON/REPENTOGON)'s function definitions
+(libzhl) were used as a map to find where to start looking. Names and offsets taken from them are
+marked *(REPENTOGON)*; everything else was found and checked independently in Ghidra. No
+REPENTOGON code is used in this project.
+
 ## Classes (RTTI)
 - `KAGE::Input::ManagerBase` vftable 00ba7274, `KAGE::Input::Manager` vftable 00bc3350.
   - vt[1] (+0x04) `Init` = FUN_00a39950 (creates the keyboard device).
@@ -36,11 +41,11 @@ build; RTTI names are stable across builds.
   release listeners; mouse handling only if flags & 0x20.
 
 ## Players / join
-- `Entity_Player` controller id at +0x161c; `SetControllerId` FUN_007aee10.
+- `Entity_Player` controller id at +0x161c; `SetControllerId` FUN_007aee10 *(REPENTOGON names)*.
 - PlayerManager global DAT_00c9a5f8 (players vector at +0x1baa8); colours per controller id (FUN_009d0ff0).
 - Join loop FUN_009d2780 (called from FUN_007010d0): for **every** device in the manager whose id has
   no player, if action 19 (JOINMULTIPLAYER) triggered → join / character select. Device-type agnostic.
-- `SpawnCoPlayer` FUN_009d1830; `GetPlayerSlotFromController` FUN_009d25e0.
+- `SpawnCoPlayer` FUN_009d1830; `GetPlayerSlotFromController` FUN_009d25e0 *(REPENTOGON names)*.
 - Default keyboard config: JOIN=Enter(257), MENUCONFIRM=Space/Enter, MENUBACK=Esc, MENU arrows, DROP=LCtrl.
 
 ## Manager vtable (00bc3350) and per-frame flow
