@@ -2,11 +2,12 @@
 
 ![key2isaac](assets/branding/banner.png)
 
-More keyboards for local co-op in **The Binding of Isaac: Repentance+**: each extra player plays
-on their own USB keyboard, and the game sees it as a real keyboard. There is no virtual controller,
-no extra driver to download, and no program running while you play.
+More keyboards for local co-op in **The Binding of Isaac: Repentance+**: you keep your main
+keyboard, and each extra player plays on their own USB keyboard, which the game sees as a real
+keyboard. There is no virtual controller and nothing else to download: the only driver involved is
+WinUSB, which comes with Windows. Nothing runs in the background while you play.
 
-The game treats every player keyboard like its own keyboard: same controls, menu bindings
+The game treats every player keyboard like the main keyboard: same controls, menu bindings
 separate from gameplay ones, Enter to join co-op, Ctrl to drop items. Up to 3 player keyboards
 (Isaac has 4 players), alongside gamepads.
 
@@ -17,7 +18,7 @@ Status: working prototype, for Repentance+ v1.9.7.
 Run `key2isaac.exe` (it asks for admin rights: changing a device's driver needs them).
 
 1. **Add a keyboard.** Press a key on the keyboard you want to give to another player, then a key
-   on the keyboard you keep. key2isaac takes that keyboard away from Windows: it puts Windows'
+   on your main keyboard (the one you keep for Windows). key2isaac takes that keyboard away from Windows: it puts Windows'
    own WinUSB driver on it, so it stops typing in Windows and the game can read it directly.
    Only that keyboard in that USB port is affected. The same keyboard in another port, or
    another keyboard of the same model, keeps working normally.
@@ -31,7 +32,7 @@ the DLL. Steam's "verify integrity of game files" does not remove it.
 Known limitations:
 
 - If a player keyboard is player 1, pause with **P**: Esc does not pause there.
-- Restarting a run (hold R) only works on your own keyboard.
+- Restarting a run (hold R) only works on the main keyboard.
 
 ## How it works
 

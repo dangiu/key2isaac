@@ -170,7 +170,7 @@ void SetIdlePrompt()
 {
     SetText(g.prompt, g.keyboards.empty()
         ? L"No player keyboards yet. Plug in a USB keyboard for another player and add it."
-        : L"Each player keyboard is one more player in Isaac (up to 3, plus your own keyboard).");
+        : L"Each player keyboard is one more player in Isaac (up to 3, plus the main keyboard).");
 }
 
 // ---- Adding a keyboard: identify it by a key press, then a key on the one that stays --------
@@ -179,7 +179,7 @@ void StartIdentify()
 {
     if (g.keyboards.size() >= KEY2ISAAC_MAX_KEYBOARDS)
     {
-        Ask(L"Isaac has 4 players: your own keyboard plus up to 3 player keyboards.", MB_OK | MB_ICONINFORMATION);
+        Ask(L"Isaac has 4 players: the main keyboard plus up to 3 player keyboards.", MB_OK | MB_ICONINFORMATION);
         return;
     }
     RAWINPUTDEVICE rid = { 0x01, 0x06, RIDEV_INPUTSINK, g.hwnd };  // keyboards, even when not focused
@@ -259,15 +259,15 @@ void OnKeyPress(HANDLE device)
         g.targetId = usbId;
         g.targetName = name;
         g.mode = Mode::WaitOther;
-        SetText(g.prompt, L"Got it: \"" + name + L"\". Now press a key on the keyboard you keep for Windows, "
-                          L"so you are not left without one.");
+        SetText(g.prompt, L"Got it: \"" + name + L"\". Now press a key on your main keyboard (the one you "
+                          L"keep for Windows), so you are not left without one.");
     }
     else if (g.mode == Mode::WaitOther)
     {
         if (usb && IsAtOrBelow(keyboardId, g.targetId))
         {
-            SetText(g.prompt, L"That is \"" + g.targetName + L"\" again. Press a key on the keyboard you keep for "
-                              L"Windows (a different one), or Cancel.");
+            SetText(g.prompt, L"That is \"" + g.targetName + L"\" again. Press a key on your main keyboard (a "
+                              L"different one), or Cancel.");
             return;
         }
         StopIdentify();
@@ -381,7 +381,7 @@ void CreateControls()
     g.remove = Control(L"BUTTON", L"Remove from the game", WS_TABSTOP | BS_PUSHBUTTON, IdRemove);
     g.footer = Control(L"STATIC",
         L"In the game, player keyboards use Isaac's keyboard controls; press Enter on one to join. If a player "
-        L"keyboard is player 1, pause with P: Esc does not work there. Restarting (hold R) only works on your own keyboard.", 0);
+        L"keyboard is player 1, pause with P: Esc does not work there. Restarting (hold R) only works on the main keyboard.", 0);
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
