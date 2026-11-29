@@ -1,5 +1,7 @@
 # key2isaac
 
+![key2isaac](assets/branding/banner.png)
+
 More keyboards for local co-op in **The Binding of Isaac: Repentance+**: each extra player plays
 on their own USB keyboard, and the game sees it as a real keyboard. There is no virtual controller,
 no extra driver to download, and no program running while you play.

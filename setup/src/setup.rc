@@ -4,6 +4,9 @@
 
 CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "setup.manifest"
 
+// assets/branding/key2isaac.ico (made by make_branding.py); build.ps1 passes its folder with /i.
+IDI_APP ICON "key2isaac.ico"
+
 // Built first (x86) by build.ps1, which passes its folder with /i.
 IDR_GAME_DLL RCDATA "xinput1_4.dll"
 

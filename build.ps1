@@ -45,7 +45,7 @@ Run-Build "x86" @(
 # x64: the setup utility (embeds bin\dll\xinput1_4.dll) and the USB test tool
 $setupSrc = "`"$root\setup\src\main.cpp`" `"$root\setup\src\devices.cpp`" `"$root\setup\src\driver.cpp`" `"$root\setup\src\game_folder.cpp`""
 Run-Build "x64" @(
-    "rc /nologo /i `"$bin\dll`" /i `"$root\setup\src`" /fo `"$obj\x64\setup.res`" `"$root\setup\src\setup.rc`"",
+    "rc /nologo /i `"$bin\dll`" /i `"$root\setup\src`" /i `"$root\assets\branding`" /fo `"$obj\x64\setup.res`" `"$root\setup\src\setup.rc`"",
     "cl $cflags /Fo`"$obj\x64\\`" $setupSrc $common `"$obj\x64\setup.res`" /Fe`"$bin\key2isaac.exe`" /link /SUBSYSTEM:WINDOWS /MANIFEST:NO setupapi.lib cfgmgr32.lib newdev.lib winusb.lib comctl32.lib ole32.lib version.lib advapi32.lib user32.lib gdi32.lib shell32.lib",
     "cl $cflags /Fo`"$obj\usbtest\\`" `"$root\tools\usbtest.cpp`" $common /Fe`"$bin\tools\usbtest.exe`" /link setupapi.lib cfgmgr32.lib winusb.lib"
 )
