@@ -1,36 +1,58 @@
 # key2isaac
 
-A second keyboard for local co-op in **The Binding of Isaac: Repentance+**: player 2 plays on
-their own USB keyboard, and the game sees it as a real second keyboard. There's no virtual
-controller and no extra driver to install, and no program has to run while you play.
+More keyboards for local co-op in **The Binding of Isaac: Repentance+**: each extra player plays
+on their own USB keyboard, and the game sees it as a real keyboard. There is no virtual controller,
+no extra driver to download, and no program running while you play.
 
-The game treats keyboard 2 like its own keyboard: the same bindings, with menu actions bound
-separately from gameplay ones, Enter to join co-op, and Ctrl to drop items.
+The game treats every player keyboard like its own keyboard: same controls, menu bindings
+separate from gameplay ones, Enter to join co-op, Ctrl to drop items. Up to 3 player keyboards
+(Isaac has 4 players), alongside gamepads.
 
 Status: working prototype, for Repentance+ v1.9.7.
 
+## Using it
+
+Run `key2isaac.exe` (it asks for admin rights: changing a device's driver needs them).
+
+1. **Add a keyboard.** Press a key on the keyboard you want to give to another player, then a key
+   on the keyboard you keep. key2isaac takes that keyboard away from Windows: it puts Windows'
+   own WinUSB driver on it, so it stops typing in Windows and the game can read it directly.
+   Only that keyboard in that USB port is affected. The same keyboard in another port, or
+   another keyboard of the same model, keeps working normally.
+2. **Install into the game.** key2isaac finds the game through Steam (or you choose the folder)
+   and copies `xinput1_4.dll` into it.
+3. Play. Press Enter on a player keyboard to join.
+
+**Give back to Windows** makes a keyboard type in Windows again. **Remove from the game** deletes
+the DLL. Steam's "verify integrity of game files" does not remove it.
+
+Known limitations:
+
+- If a player keyboard is player 1, pause with **P**: Esc does not pause there.
+- Restarting a run (hold R) only works on your own keyboard.
+
 ## How it works
 
-- `dll/`: `xinput1_4.dll`, dropped into the game folder. The game loads it in place of the
-  system XInput DLL, and it forwards all XInput calls to the real one. It also adds a second
-  `InputDeviceKeyboard` to the game's input manager, built with the game's own code, and feeds
-  it the keys of keyboard 2, read over WinUSB. See `dll/README.md`.
+- `dll/`: `xinput1_4.dll`. The game loads it in place of the system XInput DLL, and it forwards
+  all XInput calls to the real one, so gamepads keep working. It also finds every player
+  keyboard (a USB device on WinUSB with a standard keyboard interface), adds one
+  `InputDeviceKeyboard` per keyboard to the game's input manager with the game's own code, and
+  feeds it that keyboard's keys, read over WinUSB. See `dll/README.md`.
+- `setup/`: `key2isaac.exe`, the setup utility (x64, plain Win32). It embeds the DLL.
+- `common/`: USB code both share: listing devices, reading a device's descriptors through its
+  hub, reading a keyboard over WinUSB.
 - `re/`: how the game's input system works (`input-internals.md`), how to redo the offsets
   after a game update (`PORTING.md`), and the Ghidra scripts used for both.
 
-Keyboard 2 has to be on Windows' WinUSB driver, so that Windows stops using it as a keyboard.
-For now that, and choosing which keyboard is keyboard 2, is done with
-[key2x](https://github.com/dangiu/key2x) (`key2x driver install`). The DLL reads the choice from
-`%APPDATA%\key2x\settings.json`. A small setup tool in this repo is planned to replace that.
-
 ## Building
 
-Visual Studio C++ Build Tools (x86 toolset):
+Visual Studio C++ Build Tools (x86 and x64 toolsets):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File dll\build.ps1           # build
-powershell -ExecutionPolicy Bypass -File dll\build.ps1 -Install  # build and copy into the game folder
+powershell -ExecutionPolicy Bypass -File build.ps1
 ```
+
+This builds `bin\key2isaac.exe`, `bin\dll\xinput1_4.dll` and two test tools in `bin\tools`.
 
 ## License
 

@@ -53,6 +53,9 @@ build; RTTI names are stable across builds.
   FUN_00a39090 (shifts state, calls device vt[30] Update; **Update false and id != -2 -> device removed**);
   if device has no slot (flags bit0) and vt[8] (keyboard: any key in +0x4cd) -> first free slot in
   +0x28[DAT_00c9fa70], flags |= 1, notify +0x44 listeners after unlock. Then FUN_00a82340.
+  **DAT_00c9fa70 = 4** (copied from DAT_00c9f8d0, hard-coded `MOV [0x00c9f8d0],4` in FUN_00434930
+  before options.ini is read). A slot is freed only when its device is removed (RemoveDevice ->
+  vt[32] FUN_00a3b580). The join loop walks the device list, not the slots.
 - vt[27] AddDevice FUN_00a3afc0: thiscall, RefHandle BY VALUE (8 bytes, RET 8, callee releases it);
   lock, push_back, unlock, vt[30] FUN_00a3b3a0 notifies +0x34 listeners. vt[28] RemoveDevice.
 - vt[10] FUN_00a3a570 handle by controller id; vt[9] FUN_00a3a420 handle by index (both lock).
@@ -63,7 +66,7 @@ build; RTTI names are stable across builds.
   Keyboard Update vt[30] FUN_00a8c940: +0x4cd -> +0x62a, +0x370 (live) -> +0x4cd, returns 1.
   list nodes 0x10 bytes. Dtor FUN_00a8c6e0 deletes 0x798.
 - Exe is ASLR (DYNAMIC_BASE): use RVA = address - 0x400000. PE TimeDateStamp 0x6B0775BF, SizeOfImage 0x954000.
-- Implementation: `dll/src/game.cpp`.
+- Implementation: `dll/src/game.cpp`, build table `common/game_builds.h`.
 
 ## Code that bypasses the device list (in-game test 2026-11-29: restart / exit fail on keyboard 2)
 - Functions reading the global keyboard handle 0x00c80088 directly (= keyboard 1 only):

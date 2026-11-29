@@ -11,10 +11,10 @@
 //
 // Every frame the manager (under its mutex) calls each device's Update (vtable slot 30).
 // The keyboard's Update copies its live key array (+0x370, one byte per GLFW key, written by
-// the GLFW key callback) into the frame arrays the bindings read. Keyboard 2 gets a copy of
-// the keyboard vtable whose Update first fills +0x370 from key_state, then calls the original.
-// Everything else (bindings from inputconfigs.dat "Keyboard", menus, joining co-op with
-// JOINMULTIPLAYER, Ctrl/Shift) is the game's own keyboard code.
+// the GLFW key callback) into the frame arrays the bindings read. Our keyboards share a copy of
+// the keyboard vtable whose Update first fills +0x370 from that keyboard's KeyState, then calls
+// the original. Everything else (bindings from inputconfigs.dat "Keyboard", menus, joining
+// co-op with JOINMULTIPLAYER, Ctrl/Shift) is the game's own keyboard code.
 
 #include "game.h"
 
@@ -23,40 +23,16 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../../common/game_builds.h"
+#include "../../common/version.h"
 #include "key_state.h"
 #include "log.h"
 
 namespace {
 
-// Addresses are RVAs (Ghidra address - 0x400000): the exe is ASLR-enabled.
-struct Build
-{
-    const char* name;
-    DWORD timeDateStamp, sizeOfImage;
-    uint32_t manager;             // KAGE::Input::Manager, a static object
-    uint32_t managerVtable;
-    uint32_t keyboardVtable;      // KAGE::Input::InputDeviceKeyboard
-    uint32_t keyboardBaseVtable;  // KAGE::Input::InputDeviceKeyboardBase
-    uint32_t refCountVtable;      // ReferenceCount<KAGE::Input::InputDeviceKeyboard>
-    uint32_t operatorNew;         // void* __cdecl (size_t)
-    uint32_t deviceBaseCtor;      // InputDeviceBase::InputDeviceBase, __thiscall
-    uint32_t refCountCtor;        // ReferenceCountBase ctor, __thiscall
-    uint32_t window;              // GLFWwindow* (keyboard Initialize asserts it is set)
-    uint32_t keyboardInitialize;  // expected keyboard vtable[1]
-    uint32_t keyboardUpdate;      // expected keyboard vtable[30]
-    uint32_t addDevice;           // expected manager vtable[27]
-};
-
-const Build kBuilds[] = {
-    { "Repentance+ v1.9.7", 0x6B0775BF, 0x954000,
-      0x880068, 0x7C3350, 0x7C68E4, 0x7C0E14, 0x7A7258,
-      0x628DD0, 0x637E90, 0x00DE80, 0x89FA0C,
-      0x68C710, 0x68C940, 0x63AFC0 },
-};
-
 // InputDeviceBase / InputDeviceKeyboard layout
 constexpr size_t kKeyboardSize = 0x798;
-constexpr size_t kFlags = 0x08;           // uint16; bit 0 = has a slot (became active)
+constexpr size_t kFlags = 0x08;           // uint16; bit 0 = has an input slot (became active)
 constexpr size_t kControllerId = 0x0C;
 constexpr size_t kLiveKeys = 0x370;       // uint8[349], indexed by GLFW key code
 constexpr size_t kKeyListeners = 0x788;   // std::list {head node, size}
@@ -81,16 +57,27 @@ typedef uint32_t (__thiscall* InitializeFn)(void* self, int arg);
 typedef uint32_t (__thiscall* UpdateFn)(void* self);
 typedef void (__thiscall* AddDeviceFn)(void* manager, RefHandle device);
 
-const Build* g_build;
+const GameBuild* g_build;
 uintptr_t g_base;
 size_t g_imageSize;
 
 uintptr_t g_vtable[1 + kKeyboardVtableSize];  // [0] = RTTI complete object locator
 UpdateFn g_originalUpdate;
-uint8_t* g_device;
-int g_deviceId;
-bool g_seenUpdate;
-uint16_t g_lastSlotFlag;
+
+// Our game keyboards. Written (under g_addLock) before the device is added to the game, read
+// by the game thread in Update; entries are never removed.
+struct GameKeyboard
+{
+    uint8_t* device;
+    KeyState* keys;
+    int number;
+    int controllerId;
+    bool seenUpdate;
+    uint16_t lastSlotFlag;
+};
+GameKeyboard g_keyboards[KEY2ISAAC_MAX_KEYBOARDS];
+volatile LONG g_keyboardCount;
+SRWLOCK g_addLock = SRWLOCK_INIT;
 
 template <class T> T At(uint32_t rva) { return (T)(g_base + rva); }
 
@@ -108,22 +95,27 @@ const char* RttiName(uintptr_t vtable)
     return (const char*)(td + 8);
 }
 
-uint32_t __fastcall Keyboard2Update(uint8_t* self, void* /*edx*/)
+uint32_t __fastcall PlayerKeyboardUpdate(uint8_t* self, void* /*edx*/)
 {
-    KeyStateTake(self + kLiveKeys);
+    GameKeyboard* kb = nullptr;
+    for (LONG i = 0; i < g_keyboardCount; i++)
+        if (g_keyboards[i].device == self) kb = &g_keyboards[i];
+    if (!kb) return g_originalUpdate(self);  // cannot happen: only our devices use this vtable
+
+    kb->keys->Take(self + kLiveKeys);
     uint32_t result = g_originalUpdate(self);
 
-    if (!g_seenUpdate)
+    if (!kb->seenUpdate)
     {
-        g_seenUpdate = true;
-        Log("game: the game is updating keyboard 2 every frame");
+        kb->seenUpdate = true;
+        Log("game: the game is updating keyboard %d every frame", kb->number);
     }
     uint16_t slot = *(uint16_t*)(self + kFlags) & 1;
-    if (slot != g_lastSlotFlag)
+    if (slot != kb->lastSlotFlag)
     {
-        g_lastSlotFlag = slot;
-        Log(slot ? "game: keyboard 2 is active (a key was pressed; it has an input slot)"
-                 : "game: keyboard 2 lost its input slot");
+        kb->lastSlotFlag = slot;
+        Log(slot ? "game: keyboard %d is active (a key was pressed; it has an input slot)"
+                 : "game: keyboard %d lost its input slot", kb->number);
     }
     return result;
 }
@@ -138,14 +130,11 @@ bool GameIsSupported(char* why, size_t whyLen)
 bool CheckGameImage(uintptr_t base, bool running, char* why, size_t whyLen)
 {
     g_base = base;
-    g_build = nullptr;
     auto dos = (const IMAGE_DOS_HEADER*)base;
     auto nt = (const IMAGE_NT_HEADERS32*)(g_base + dos->e_lfanew);
     g_imageSize = nt->OptionalHeader.SizeOfImage;
 
-    for (const Build& b : kBuilds)
-        if (b.timeDateStamp == nt->FileHeader.TimeDateStamp && b.sizeOfImage == g_imageSize)
-            g_build = &b;
+    g_build = FindGameBuild(nt->FileHeader.TimeDateStamp, (uint32_t)g_imageSize);
     if (!g_build)
     {
         _snprintf_s(why, whyLen, _TRUNCATE,
@@ -182,6 +171,13 @@ bool CheckGameImage(uintptr_t base, bool running, char* why, size_t whyLen)
         _snprintf_s(why, whyLen, _TRUNCATE, "no input manager at RVA 0x%X", g_build->manager);
         return false;
     }
+
+    // Our copy of the keyboard vtable keeps the RTTI locator, so dynamic_cast<InputDeviceKeyboard*>
+    // still works; only Update differs. The DLL is pinned, so the copy outlives the devices.
+    memcpy(g_vtable, kbVt - 1, sizeof g_vtable);
+    g_originalUpdate = (UpdateFn)kbVt[kVtUpdate];
+    g_vtable[1 + kVtUpdate] = (uintptr_t)&PlayerKeyboardUpdate;
+
     _snprintf_s(why, whyLen, _TRUNCATE, "%s", g_build->name);
     return true;
 }
@@ -209,8 +205,12 @@ bool WaitForInputManager(unsigned timeoutMs)
     return false;
 }
 
-bool AddKeyboard2()
+bool AddGameKeyboard(KeyState* keys, int number)
 {
+    AcquireSRWLockExclusive(&g_addLock);
+    struct Unlock { ~Unlock() { ReleaseSRWLockExclusive(&g_addLock); } } unlock;
+    if (g_keyboardCount >= KEY2ISAAC_MAX_KEYBOARDS) return false;
+
     auto opNew = At<NewFn>(g_build->operatorNew);
     auto baseCtor = At<CtorFn>(g_build->deviceBaseCtor);
     auto refCountCtor = At<CtorFn>(g_build->refCountCtor);
@@ -218,7 +218,8 @@ bool AddKeyboard2()
 
     // The device, built exactly like keyboard 1, with the game's allocator (the game frees it).
     auto dev = (uint8_t*)opNew(kKeyboardSize);
-    if (!dev) { Log("game: out of memory"); return false; }
+    auto counter = (void**)opNew(kRefCountSize);
+    if (!dev || !counter) { Log("game: out of memory"); return false; }
     baseCtor(dev);
     *(uintptr_t*)dev = g_base + g_build->keyboardBaseVtable;
     const size_t lists[] = { kKeyListeners, kCharListeners };
@@ -230,22 +231,20 @@ bool AddKeyboard2()
         *(void***)(dev + list) = head;
         *(uint32_t*)(dev + list + 4) = 0;
     }
-
-    // Our copy of the keyboard vtable keeps the RTTI locator, so dynamic_cast<InputDeviceKeyboard*>
-    // still works; only Update differs. The DLL is pinned, so the copy outlives the device.
-    memcpy(g_vtable, keyboardVtable - 1, sizeof g_vtable);
-    g_originalUpdate = (UpdateFn)keyboardVtable[kVtUpdate];
-    g_vtable[1 + kVtUpdate] = (uintptr_t)&Keyboard2Update;
     *(uintptr_t**)dev = &g_vtable[1];
 
     // The keyboard's own Initialize: re-sets the (global) GLFW callbacks to what they already
     // are, clears the key arrays, allocates the per-action state.
     ((InitializeFn)keyboardVtable[kVtInitialize])(dev, 0);
-    g_device = dev;
-    g_deviceId = *(int*)(dev + kControllerId);
 
-    auto counter = (void**)opNew(kRefCountSize);
-    if (!counter) { Log("game: out of memory"); return false; }
+    // Registered before the game can call Update on it.
+    GameKeyboard& kb = g_keyboards[g_keyboardCount];
+    kb.device = dev;
+    kb.keys = keys;
+    kb.number = number;
+    kb.controllerId = *(int*)(dev + kControllerId);
+    InterlockedIncrement(&g_keyboardCount);
+
     refCountCtor(counter);
     counter[0] = (void*)(g_base + g_build->refCountVtable);
     counter[kRefCountObject] = dev;
@@ -255,6 +254,6 @@ bool AddKeyboard2()
     auto addDevice = (AddDeviceFn)(*(uintptr_t**)manager)[kVtAddDevice];
     addDevice(manager, RefHandle{ dev, counter });
 
-    Log("game: added keyboard 2 to the input manager (controller id %d, device %p)", g_deviceId, dev);
+    Log("game: added keyboard %d to the input manager (controller id %d)", number, kb.controllerId);
     return true;
 }

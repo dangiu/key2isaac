@@ -1,9 +1,9 @@
-// key2x for The Binding of Isaac: Repentance+ — keyboard 2 as a native second keyboard.
+// key2isaac: extra USB keyboards as native keyboards in The Binding of Isaac: Repentance+.
 //
 // Loaded as xinput1_4.dll from the game folder (the game loads XInput by name while setting up
 // input, and xinput1_4 is not a KnownDLL, so the copy next to isaac-ng.exe wins). Every XInput
-// call is forwarded to the real system DLL. A worker thread adds keyboard 2 to the game's input
-// manager and reads it over WinUSB; no other program or driver (no ViGEmBus) is involved.
+// call is forwarded to the real system DLL. A worker thread adds each player keyboard to the
+// game's input manager and reads it over WinUSB; no other program or driver is involved.
 
 #include <windows.h>
 #include <xinput.h>
@@ -11,14 +11,16 @@
 #include <string.h>
 #include <wchar.h>
 
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "../../common/keymap.h"
+#include "../../common/usb.h"
+#include "../../common/version.h"
 #include "game.h"
 #include "key_state.h"
-#include "keymap.h"
 #include "log.h"
-#include "settings.h"
-#include "usb_keyboard.h"
-
-#define KEY2X_ISAAC_VERSION "0.1.0-proto"
 
 // ---- XInput forwarding -----------------------------------------------------------------
 
@@ -68,47 +70,121 @@ extern "C" void WINAPI Fwd_XInputEnable(BOOL enable)
     if (f) f(enable);
 }
 
-// ---- Keyboard 2 --------------------------------------------------------------------------
+// ---- Player keyboards --------------------------------------------------------------------
+//
+// Every USB device on WinUSB with a boot keyboard interface is a player keyboard (the setup
+// utility put it there). The scanner looks for them every couple of seconds; each one gets a
+// slot, a reader thread while it is plugged in, and, the first time it opens, a game keyboard.
+// A slot stays with its device for the whole session, so a keyboard that is unplugged and
+// plugged back in gets its game keyboard (and its player) back.
 
-__declspec(noreturn) static void ReadKeyboard2(uint16_t vid, uint16_t pid)
+struct PlayerKeyboard
 {
+    std::wstring instanceId;  // empty = free; assigned by the scanner thread only
+    volatile LONG reading;    // a reader thread owns the device
+    bool inGame;              // its game keyboard exists (touched by its reader thread only)
+    KeyState keys;
+    char lastWhy[300];
+    int keysLogged;
+};
+static PlayerKeyboard g_players[KEY2ISAAC_MAX_KEYBOARDS];
+
+struct ReaderArgs { PlayerKeyboard* player; int number; UsbDeviceInfo device; };
+
+static DWORD WINAPI ReadPlayerKeyboard(void* param)
+{
+    std::unique_ptr<ReaderArgs> args((ReaderArgs*)param);
+    PlayerKeyboard& p = *args->player;
+    const int number = args->number;
+
     UsbKeyboard kb;
+    char why[300];
+    if (!kb.Open(args->device, why, sizeof why))
+    {
+        if (strcmp(why, p.lastWhy) != 0)  // the scanner retries; say it once
+        {
+            Log("usb: keyboard %d cannot be opened: %s; retrying", number, why);
+            strcpy_s(p.lastWhy, why);
+        }
+        InterlockedExchange(&p.reading, 0);
+        return 0;
+    }
+    p.lastWhy[0] = 0;
+    Log("usb: keyboard %d open (interface %u, endpoint 0x%02X)", number, kb.Interface(), kb.Endpoint());
+
+    if (!p.inGame && !(p.inGame = AddGameKeyboard(&p.keys, number)))
+        Log("game: could not add keyboard %d to the game", number);
+
     BootReportDiff diff;
-    char why[300], lastWhy[300] = "";
-    int keysLogged = 0;
+    uint8_t report[8];
+    DWORD error = 0;
+    while (kb.Read(report, &error))
+        diff.Apply(report, [&](uint8_t usage, bool down) {
+            int key = HidUsageToGlfw(usage);
+            p.keys.Set(key, down);
+            if (p.keysLogged < 10)  // enough to confirm keys arrive, without flooding the log
+            {
+                p.keysLogged++;
+                Log("usb: keyboard %d: usage 0x%02X -> GLFW key %d %s%s", number, usage, key, down ? "down" : "up",
+                    p.keysLogged == 10 ? " (no more keys logged)" : "");
+            }
+        });
+    Log("usb: keyboard %d stopped (error %lu); waiting for it to come back", number, error);
+    kb.Close();
+    p.keys.ReleaseAll();
+    InterlockedExchange(&p.reading, 0);
+    return 0;
+}
+
+__declspec(noreturn) static void ScanForPlayerKeyboards()
+{
+    std::vector<std::wstring> notKeyboards;  // on WinUSB for something else: never opened
+    bool loggedFull = false;
     for (;;)
     {
-        if (!kb.Open(vid, pid, why, sizeof why))
+        for (const UsbDeviceInfo& d : ListUsbDevices())
         {
-            if (strcmp(why, lastWhy) != 0)
-            {
-                Log("usb: keyboard 2 not ready: %s (retrying every second)", why);
-                strcpy_s(lastWhy, why);
-            }
-            Sleep(1000);
-            continue;
-        }
-        lastWhy[0] = 0;
-        Log("usb: keyboard 2 open: %ls, interface %u, endpoint 0x%02X", kb.Path(), kb.Interface(), kb.Endpoint());
-        diff.Reset();
+            if (!d.OnWinUsb()) continue;
+            bool skip = false;
+            for (auto& id : notKeyboards) skip |= _wcsicmp(id.c_str(), d.instanceId.c_str()) == 0;
+            if (skip) continue;
 
-        uint8_t report[8];
-        DWORD error = 0;
-        while (kb.Read(report, &error))
-            diff.Apply(report, [&](uint8_t usage, bool down) {
-                int key = HidUsageToGlfw(usage);
-                KeyStateSet(key, down);
-                if (keysLogged < 20)  // enough to confirm keys arrive, without flooding the log
+            int slot = -1, free = -1;
+            for (int i = 0; i < KEY2ISAAC_MAX_KEYBOARDS; i++)
+            {
+                if (_wcsicmp(g_players[i].instanceId.c_str(), d.instanceId.c_str()) == 0) slot = i;
+                else if (g_players[i].instanceId.empty() && free < 0) free = i;
+            }
+            if (slot < 0)
+            {
+                std::vector<uint8_t> cfg;
+                if (!ReadConfigDescriptorFromHub(d.instanceId, &cfg)) continue;  // try again next scan
+                if (!FindBootKeyboard(cfg.data(), cfg.size()).found)
                 {
-                    keysLogged++;
-                    Log("usb: usage 0x%02X -> GLFW key %d %s%s", usage, key, down ? "down" : "up",
-                        keysLogged == 20 ? " (no more keys logged)" : "");
+                    notKeyboards.push_back(d.instanceId);
+                    Log("usb: ignoring %ls (%ls): on WinUSB, but not a keyboard", d.name.c_str(), d.instanceId.c_str());
+                    continue;
                 }
-            });
-        Log("usb: reading keyboard 2 failed (error %lu); waiting for it to come back", error);
-        kb.Close();
-        KeyStateReleaseAll();
-        Sleep(500);
+                if (free < 0)
+                {
+                    if (!loggedFull)
+                        Log("usb: more than %d player keyboards are plugged in; ignoring %ls",
+                            KEY2ISAAC_MAX_KEYBOARDS, d.name.c_str());
+                    loggedFull = true;
+                    continue;
+                }
+                slot = free;
+                g_players[slot].instanceId = d.instanceId;
+                Log("usb: keyboard %d is %ls %04X:%04X at %ls (%ls)", slot + 2, d.name.c_str(), d.vid, d.pid,
+                    d.location.c_str(), d.instanceId.c_str());
+            }
+            if (InterlockedCompareExchange(&g_players[slot].reading, 1, 0) != 0) continue;
+            auto args = new ReaderArgs{ &g_players[slot], slot + 2, d };
+            HANDLE t = CreateThread(nullptr, 0, ReadPlayerKeyboard, args, 0, nullptr);
+            if (t) CloseHandle(t);
+            else { delete args; InterlockedExchange(&g_players[slot].reading, 0); }
+        }
+        Sleep(2000);
     }
 }
 
@@ -121,18 +197,8 @@ static DWORD WINAPI Worker(void*)
         return 0;
     }
     Log("game: %s", why);
-
-    uint16_t vid, pid;
-    if (!ReadKeyboard2Setting(&vid, &pid, why, sizeof why))
-    {
-        Log("settings: %s", why);
-        return 0;
-    }
-    Log("settings: keyboard 2 is USB %04X:%04X", vid, pid);
-
     if (!WaitForInputManager(120000)) return 0;
-    if (!AddKeyboard2()) return 0;
-    ReadKeyboard2(vid, pid);
+    ScanForPlayerKeyboards();
 }
 
 static bool IsIsaac()
@@ -151,19 +217,18 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, void*)
     wchar_t log[MAX_PATH];
     GetModuleFileNameW(self, log, MAX_PATH);
     wchar_t* slash = wcsrchr(log, L'\\');
-    wcscpy_s(slash ? slash + 1 : log, MAX_PATH - (slash ? slash + 1 - log : 0), L"key2x-isaac.log");
+    wcscpy_s(slash ? slash + 1 : log, MAX_PATH - (slash ? slash + 1 - log : 0), L"key2isaac.log");
     LogOpen(log);
 
     wchar_t exe[MAX_PATH];
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
-    Log("key2x-isaac " KEY2X_ISAAC_VERSION " loaded into %ls", exe);
+    Log("key2isaac " KEY2ISAAC_VERSION " loaded into %ls", exe);
     if (!IsIsaac()) return TRUE;  // only forward XInput
 
-    // The game keeps pointers into this DLL (keyboard 2's vtable); never unload it.
+    // The game keeps pointers into this DLL (our keyboards' vtable); never unload it.
     HMODULE pinned;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
                        (LPCWSTR)&DllMain, &pinned);
-    KeyStateInit();
     // Started now, runs once the loader lock is released and the game has finished input setup.
     HANDLE t = CreateThread(nullptr, 0, Worker, nullptr, 0, nullptr);
     if (t) CloseHandle(t);

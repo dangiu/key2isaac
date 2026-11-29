@@ -1,12 +1,12 @@
 # Porting the DLL to a new game build
 
 A game update moves every address, so `xinput1_4.dll` stops touching the game (it logs
-"unknown game build" and only forwards XInput). Each value in `kBuilds` (`dll/src/game.cpp`)
+"unknown game build" and only forwards XInput). Each value in `kGameBuilds` (`common/game_builds.h`)
 has to be found again in the new `isaac-ng.exe`. The class names, the construction sequence and
 the shape of the functions rarely change, so each value is found from one of them, not from
 the old address. `input-internals.md` describes the v1.9.7 internals these steps rely on.
 
-All addresses below are Ghidra addresses (image base 0x400000); `kBuilds` stores
+All addresses below are Ghidra addresses (image base 0x400000); `kGameBuilds` stores
 **RVAs = address - 0x400000**, because the exe is ASLR-enabled.
 
 ## 0. Tools
@@ -45,7 +45,7 @@ plus every `PUSH -0x2`), `FindPushPairs <action...>` (calls pushing -2 and an ac
 
 ## 2. Find each value
 
-| `kBuilds` field | How to find it |
+| `GameBuild` field | How to find it |
 |---|---|
 | `timeDateStamp`, `sizeOfImage` | `dumpbin /headers isaac-ng.exe`: "time date stamp", "size of image". |
 | `managerVtable`, `keyboardVtable`, `keyboardBaseVtable`, `refCountVtable` | RTTI vftable symbols in `symbols.txt` (DumpInput): `KAGE::Input::Manager::vftable`, `KAGE::Input::InputDeviceKeyboard::vftable`, `KAGE::Input::InputDeviceKeyboardBase::vftable`, `ReferenceCount<KAGE::Input::InputDeviceKeyboard>::vftable`. Take the vftable itself, not the meta pointer 4 bytes before it. |
@@ -56,7 +56,7 @@ plus every `PUSH -0x2`), `FindPushPairs <action...>` (calls pushing -2 and an ac
 | `keyboardUpdate` | Keyboard vtable [30]: copies two 0x15d-byte arrays (`+0x4cd → +0x62a`, `+0x370 → +0x4cd`), computes modifiers from keys 340..347, returns 1. |
 | `addDevice` | Manager vtable [27]: lock (`[this+0x14]` vt+0xc), `push_back` of an 8-byte handle, unlock, notify, `RET 0x8`. The gamepad-connect handler (uses `"  Description: %s\n"`) also ends by calling it directly. |
 
-The layout constants at the top of `game.cpp` come from the same places. If any of them moved,
+The layout constants at the top of `dll/src/game.cpp` come from the same places. If any of them moved,
 update the constant too:
 
 - `kKeyboardSize`: the push before the base ctor.
@@ -69,10 +69,10 @@ update the constant too:
 
 ## 3. Add the build and test
 
-1. Add a new entry to `kBuilds` (keep the old ones: players update at different times).
-2. `dll\build.ps1`, then `dll\bin\offline_test.exe <new isaac-ng.exe> dll\bin\xinput1_4.dll`. It
+1. Add a new entry to `kGameBuilds` (keep the old ones: players update at different times).
+2. `build.ps1`, then `bin\tools\offline_test.exe <new isaac-ng.exe> bin\dll\xinput1_4.dll`. It
    maps the exe at a random base and checks the RTTI names and vtable slots at every RVA.
-3. Install, run the game, read `key2x-isaac.log` in the game folder: "added keyboard 2", "the
+3. Install, run the game, read `key2isaac.log` in the game folder: "added keyboard 2", "the
    game is updating keyboard 2 every frame", "keyboard 2 is active" after a key press. Then
    play: menus, joining co-op with Enter, Ctrl to drop.
 4. Update `input-internals.md` if anything changed shape.
