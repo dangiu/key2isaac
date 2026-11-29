@@ -1,0 +1,20 @@
+# Build output
+bin/
+obj/
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.log
+
+# Editors
+.vs/
+.vscode/
+*.user
+
+# Never commit the game or anything derived from its code
+*.exe
+*.gpr
+*.rep/
+re/out/

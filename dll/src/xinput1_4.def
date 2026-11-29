@@ -1,0 +1,15 @@
+LIBRARY xinput1_4
+EXPORTS
+    XInputGetState              = Fwd_XInputGetState              @2
+    XInputSetState              = Fwd_XInputSetState              @3
+    XInputGetCapabilities       = Fwd_XInputGetCapabilities       @4
+    XInputEnable                = Fwd_XInputEnable                @5
+    XInputGetBatteryInformation = Fwd_XInputGetBatteryInformation @7
+    XInputGetKeystroke          = Fwd_XInputGetKeystroke          @8
+    XInputGetAudioDeviceIds     = Fwd_XInputGetAudioDeviceIds     @10
+    Fwd_XInputGetStateEx            @100 NONAME
+    Fwd_XInputWaitForGuideButton    @101 NONAME
+    Fwd_XInputCancelGuideButtonWait @102 NONAME
+    Fwd_XInputPowerOffController    @103 NONAME
+    Fwd_XInputGetBaseBusInformation @104 NONAME
+    Fwd_XInputGetCapabilitiesEx     @108 NONAME
