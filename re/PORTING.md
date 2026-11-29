@@ -70,7 +70,7 @@ update the constant too:
 ## 3. Add the build and test
 
 1. Add a new entry to `kGameBuilds` (keep the old ones: players update at different times).
-2. `build.ps1`, then `bin\tools\offline_test.exe <new isaac-ng.exe> bin\dll\xinput1_4.dll`. It
+2. `build.ps1`, then `bin\tools\offline_test.exe bin\dll\xinput1_4.dll <new isaac-ng.exe>`. It
    maps the exe at a random base and checks the RTTI names and vtable slots at every RVA.
 3. Install, run the game, read `key2isaac.log` in the game folder: "added keyboard 2", "the
    game is updating keyboard 2 every frame", "keyboard 2 is active" after a key press. Then

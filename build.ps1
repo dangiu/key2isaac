@@ -2,8 +2,8 @@
 #   bin\key2isaac.exe          the setup utility (x64), with the game DLL embedded
 #   bin\dll\xinput1_4.dll      the game DLL (x86, like the game)
 #   bin\tools\usbtest.exe      lists USB devices and reads a player keyboard (x64)
-#   bin\tools\offline_test.exe checks the DLL against an isaac-ng.exe (x86):
-#                              offline_test.exe <isaac-ng.exe> bin\dll\xinput1_4.dll
+#   bin\tools\offline_test.exe checks the DLL's exports and XInput forwarding, and with a game exe
+#                              its offsets (x86): offline_test.exe bin\dll\xinput1_4.dll [isaac-ng.exe]
 #
 #   powershell -ExecutionPolicy Bypass -File build.ps1
 param()

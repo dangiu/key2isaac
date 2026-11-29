@@ -31,7 +31,7 @@ found, opened and added, the first few keys, and errors.
 - `src/game.cpp`: the game side: build check, building and adding a keyboard device, its update.
 - `src/key_state.*`: one keyboard's keys, shared between its reader thread and the game thread.
 - `src/xinput1_4.def`: the exports, with the system DLL's ordinals.
-- `test/offline_test.cpp`: maps an `isaac-ng.exe` at a random base and runs the build check on it,
-  then calls XInput through the DLL.
+- `test/offline_test.cpp`: checks the exports and calls XInput through the DLL, then, given an
+  `isaac-ng.exe`, maps it at a random base and runs the build check on it.
 
 Offsets for a new game build: `../re/PORTING.md`.
