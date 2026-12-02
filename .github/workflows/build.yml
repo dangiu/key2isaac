@@ -1,7 +1,8 @@
 # Builds and tests on master, on pull requests into master, and on demand ("Run workflow",
 # any branch). Pushes to other branches (develop) do not run it.
 # A version tag (v0.1.0, matching common/version.h) also builds a draft GitHub release with
-# key2isaac.exe, xinput1_4.dll and their SHA-256 checksums.
+# key2isaac.exe, xinput1_4.dll and their SHA-256 checksums; its notes are the version's section
+# of CHANGELOG.md.
 name: build
 
 on:
@@ -85,10 +86,28 @@ jobs:
             dist/key2isaac.exe
             dist/dll/xinput1_4.dll
 
+      - name: Release notes from CHANGELOG.md
+        shell: pwsh
+        run: |
+          # This version's section: from its "## <version>" heading to the next "## " heading
+          $notes = @(); $in = $false
+          foreach ($line in Get-Content CHANGELOG.md) {
+            if ($line -match '^## ') {
+              if ($in) { break }
+              $in = $line -match ('^## ' + [regex]::Escape($env:VERSION) + '( |$)')
+              continue
+            }
+            if ($in) { $notes += $line }
+          }
+          $text = ($notes -join "`n").Trim()
+          if (-not $text) { throw "CHANGELOG.md has no section for $env:VERSION" }
+          $text | Set-Content dist/NOTES.md -Encoding utf8
+          Get-Content dist/NOTES.md
+
       - name: Draft release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create $env:GITHUB_REF_NAME dist/key2isaac.exe dist/dll/xinput1_4.dll dist/SHA256SUMS.txt `
-            --repo $env:GITHUB_REPOSITORY --title "key2isaac $env:VERSION" --generate-notes --draft
+            --repo $env:GITHUB_REPOSITORY --title "key2isaac $env:VERSION" --notes-file dist/NOTES.md --generate-notes --draft
