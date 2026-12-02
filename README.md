@@ -15,15 +15,17 @@ Status: working prototype, for Repentance+ v1.9.7.
 
 ## Using it
 
-Run `key2isaac.exe` (it asks for admin rights: changing a device's driver needs them).
+Run `key2isaac.exe` (it asks for admin rights: changing a device's driver needs them). The window
+is a checklist of the two steps, each green when done and red when not:
 
-1. **Add a keyboard.** Press a key on the keyboard you want to give to another player, then a key
-   on your main keyboard (the one you keep for Windows). key2isaac takes that keyboard away from Windows: it puts Windows'
-   own WinUSB driver on it, so it stops typing in Windows and the game can read it directly.
-   Only that keyboard in that USB port is affected. The same keyboard in another port, or
-   another keyboard of the same model, keeps working normally.
-2. **Install into the game.** key2isaac finds the game through Steam (or you choose the folder)
+1. **Install into the game.** key2isaac finds the game through Steam (or you choose the folder)
    and copies `xinput1_4.dll` into it.
+2. **Add a keyboard.** A small window stays on top and asks for a key on the keyboard you want to
+   give to another player, then a key on your main keyboard (the one you keep for Windows); it
+   only closes with its Cancel button, clicked with the mouse. key2isaac then takes that keyboard
+   away from Windows: it puts Windows' own WinUSB driver on it, so it stops typing in Windows and
+   the game can read it directly. Only that keyboard in that USB port is affected. The same
+   keyboard in another port, or another keyboard of the same model, keeps working normally.
 3. Play. Press Enter on a player keyboard to join.
 
 **Give back to Windows** makes a keyboard type in Windows again. **Remove from the game** deletes
