@@ -13,11 +13,12 @@ separate from gameplay ones, Enter to join co-op, Ctrl to drop items. Up to 3 pl
 
 Status: working prototype, for Repentance+ v1.9.7.
 
-## Using it
+## Installation
 
-Download `key2isaac-<version>.zip` from the releases and extract it: it holds `key2isaac.exe`
-and `xinput1_4.dll`, which have to stay together. Each release says which game versions it works
-with, and so does `key2isaac.exe` once it has found the game.
+Download `key2isaac-<version>.zip` from the
+[releases](https://github.com/dangiu/key2isaac/releases) and extract it: it holds
+`key2isaac.exe` and `xinput1_4.dll`, which have to stay together. Each release says which game
+versions it works with, and so does `key2isaac.exe` once it has found the game.
 
 Run `key2isaac.exe` (it asks for admin rights: changing a device's driver needs them). The window
 is a checklist of the two steps, each green when done and red when not:
@@ -35,7 +36,56 @@ is a checklist of the two steps, each green when done and red when not:
 **Give back to Windows** makes a keyboard type in Windows again. **Remove from the game** deletes
 the DLL. Steam's "verify integrity of game files" does not remove it.
 
-Known limitations:
+## Manual installation (advanced)
+
+The same two steps by hand, without running `key2isaac.exe`: copy the DLL yourself, and put WinUSB
+on the player keyboard with [Zadig](https://zadig.akeo.ie/).
+
+> **Use a player keyboard of a different model from your main keyboard.** Zadig installs WinUSB
+> for a model (its USB ID), not for one keyboard in one port like `key2isaac.exe` does: every
+> keyboard of that model takes WinUSB, on every port. If your main keyboard is the same model, it
+> stops typing too.
+
+### 1. Copy the DLL into the game
+
+1. From the release zip, take `xinput1_4.dll`.
+2. Open the game folder: in Steam, right-click The Binding of Isaac: Rebirth, then
+   **Manage → Browse local files**. It is the folder with `isaac-ng.exe` in it.
+3. Copy `xinput1_4.dll` there. If an `xinput1_4.dll` is already there (from another mod), rename
+   it first so you can put it back later.
+
+To uninstall, delete `xinput1_4.dll` from the game folder.
+
+### 2. Put WinUSB on the player keyboard with Zadig
+
+1. Plug in the player keyboard and start Zadig (it asks for admin rights).
+2. In the **Options** menu, tick **List All Devices** and untick
+   **Ignore Hubs or Composite Parents**.
+
+   ![Zadig's Options menu: List All Devices ticked, Ignore Hubs or Composite Parents unticked](assets/docs/zadig-options.png)
+
+3. In the device list, choose the player keyboard. Pick the whole device, not one of its
+   interfaces: most keyboards show up several times, once as **(Composite Parent)** and once per
+   **(Interface N)**. Choose the Composite Parent entry; only a keyboard that is not composite has
+   a single entry, and that is the one. If you are not sure which keyboard is which, unplug the
+   player keyboard and see which entries disappear from the list, or compare the **USB ID** with
+   the one in Device Manager.
+4. Left of the arrow is the keyboard's current driver (`usbccgp` for a composite device). Make
+   sure the driver right of the arrow is **WinUSB**, and click **Replace Driver**.
+
+   ![Zadig with the player keyboard's Composite Parent selected, WinUSB as the target driver, and Replace Driver](assets/docs/zadig-replace.png)
+
+5. The keyboard stops typing in Windows. Start the game and press Enter on it to join. The game
+   folder's `key2isaac.log` says "added keyboard 2" if the DLL found it.
+
+Repeat step 2 for each player keyboard (up to 3).
+
+To give a keyboard back to Windows: in Device Manager, find it under **Universal Serial Bus
+devices**, right-click it, **Uninstall device**, tick **Attempt to remove the driver for this
+device**, then unplug it and plug it back in. **Give back to Windows** in `key2isaac.exe` does the
+same, and also removes Zadig's driver package.
+
+## Known limitations
 
 - If a player keyboard is player 1, pause with **P**: Esc does not pause there.
 - Restarting a run (hold R) only works on the main keyboard.
