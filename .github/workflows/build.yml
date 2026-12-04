@@ -4,6 +4,11 @@
 # key2isaac-<version>.zip (key2isaac.exe, xinput1_4.dll, README.txt) and SHA-256 checksums. Its
 # notes list the game versions the DLL supports (read from the DLL itself), then the version's
 # section of CHANGELOG.md.
+#
+# Code signing (SignPath Foundation): once the repository variable SIGNPATH_ORGANIZATION_ID is
+# set, the release job sends key2isaac.exe and xinput1_4.dll to SignPath as one signing request
+# and waits up to an hour for it to be approved there; the zip is made from the signed files.
+# Without it, the release is unsigned. Setup: .signpath/README.md.
 name: build
 
 on:
@@ -23,7 +28,9 @@ concurrency:
 
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: windows-latest   # GitHub-hosted: SignPath Foundation requires it for every job before signing
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v4
 
@@ -48,13 +55,20 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Get-Content bin/game-versions.txt
 
+      # Exactly the two files to sign, at the artifact's root (.signpath/artifact-configuration.xml)
       - uses: actions/upload-artifact@v4
+        id: upload
         with:
           name: key2isaac
           path: |
             bin/key2isaac.exe
             bin/xinput1_4.dll
-            bin/game-versions.txt
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-info
+          path: bin/game-versions.txt
           if-no-files-found: error
 
   release:
@@ -63,6 +77,7 @@ jobs:
     runs-on: windows-latest
     permissions:
       contents: write      # create the release
+      actions: read        # SignPath reads this run's jobs and downloads the artifact to sign
       id-token: write      # build attestation
       attestations: write
     steps:
@@ -70,25 +85,73 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: key2isaac
-          path: dist
+          name: release-info
+          path: info
 
-      - name: Check the tag matches the version
+      # Everything that can fail goes before the signing request, so nobody approves a release
+      # that then breaks.
+      - name: Check the release
         shell: pwsh
         run: |
           $v = (Select-String -Path common/version.h -Pattern '#define KEY2ISAAC_VERSION "(.+)"').Matches[0].Groups[1].Value
           if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME does not match KEY2ISAAC_VERSION $v in common/version.h" }
           "VERSION=$v" | Out-File -Append $env:GITHUB_ENV
 
-      # Code signing goes here, before the zip: key2isaac.exe and xinput1_4.dll are separate files,
-      # so one signing request covers both.
+          $games = (Get-Content info/game-versions.txt | Where-Object { $_ }) -join ", "
+          if (-not $games) { throw "info/game-versions.txt lists no game versions" }
+          "GAMES=$games" | Out-File -Append $env:GITHUB_ENV
+
+          # This version's section of CHANGELOG.md: from its "## <version>" heading to the next "## "
+          $notes = @(); $in = $false
+          foreach ($line in Get-Content CHANGELOG.md) {
+            if ($line -match '^## ') {
+              if ($in) { break }
+              $in = $line -match ('^## ' + [regex]::Escape($v) + '( |$)')
+              continue
+            }
+            if ($in) { $notes += $line }
+          }
+          $text = ($notes -join "`n").Trim()
+          if (-not $text) { throw "CHANGELOG.md has no section for $v" }
+          $text | Set-Content info/CHANGES.md -Encoding utf8
+
+      - name: Sign (SignPath)
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ needs.build.outputs.artifact-id }}
+          parameters: |
+            version: "${{ env.VERSION }}"
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600   # time to approve the request in SignPath
+          output-artifact-directory: dist
+
+      - name: Check the signatures
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        shell: pwsh
+        run: |
+          foreach ($f in "dist/key2isaac.exe", "dist/xinput1_4.dll") {
+            $s = Get-AuthenticodeSignature $f
+            "{0}: {1}, {2}" -f $f, $s.Status, $s.SignerCertificate.Subject
+            if ($s.Status -ne "Valid") { throw "$f is not validly signed" }
+          }
+          "SIGNED=true" | Out-File -Append $env:GITHUB_ENV
+
+      - name: Unsigned files (no SignPath set up)
+        if: vars.SIGNPATH_ORGANIZATION_ID == ''
+        uses: actions/download-artifact@v4
+        with:
+          name: key2isaac
+          path: dist
 
       - name: Zip
         shell: pwsh
         run: |
-          $games = (Get-Content dist/game-versions.txt | Where-Object { $_ }) -join ", "
-          if (-not $games) { throw "dist/game-versions.txt lists no game versions" }
-          "GAMES=$games" | Out-File -Append $env:GITHUB_ENV
+          $games = $env:GAMES
           New-Item -ItemType Directory dist/zip | Out-Null
           Copy-Item dist/key2isaac.exe, dist/xinput1_4.dll dist/zip/
           @(
@@ -121,24 +184,19 @@ jobs:
             dist/key2isaac.exe
             dist/xinput1_4.dll
 
-      - name: Release notes from CHANGELOG.md
+      - name: Release notes
         shell: pwsh
         run: |
-          # This version's section: from its "## <version>" heading to the next "## " heading
-          $notes = @(); $in = $false
-          foreach ($line in Get-Content CHANGELOG.md) {
-            if ($line -match '^## ') {
-              if ($in) { break }
-              $in = $line -match ('^## ' + [regex]::Escape($env:VERSION) + '( |$)')
-              continue
-            }
-            if ($in) { $notes += $line }
+          $policy = "https://github.com/$env:GITHUB_REPOSITORY#code-signing-policy"
+          $signing = if ($env:SIGNED -eq "true") {
+            "Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). [Code signing policy]($policy)"
+          } else {
+            "These files are not code-signed. [Code signing policy]($policy)"
           }
-          $text = ($notes -join "`n").Trim()
-          if (-not $text) { throw "CHANGELOG.md has no section for $env:VERSION" }
           $head = "**Works with:** $env:GAMES`n`n" +
-                  "Download ``key2isaac-$env:VERSION.zip``, extract it, and run ``key2isaac.exe`` (keep ``xinput1_4.dll`` next to it)."
-          "$head`n`n$text" | Set-Content dist/NOTES.md -Encoding utf8
+                  "Download ``key2isaac-$env:VERSION.zip``, extract it, and run ``key2isaac.exe`` (keep ``xinput1_4.dll`` next to it).`n`n" +
+                  $signing
+          "$head`n`n$(Get-Content info/CHANGES.md -Raw)" | Set-Content dist/NOTES.md -Encoding utf8
           Get-Content dist/NOTES.md
 
       - name: Draft release

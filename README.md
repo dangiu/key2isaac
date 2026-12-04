@@ -116,6 +116,25 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 This builds `bin\key2isaac.exe` and `bin\xinput1_4.dll` side by side, as in the release zip,
 and two test tools in `bin\tools`.
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org).
+
+- Committers and reviewers: [dangiu](https://github.com/dangiu)
+- Approvers: [dangiu](https://github.com/dangiu)
+
+Only `key2isaac.exe` and `xinput1_4.dll` are signed, built by GitHub Actions from this repository
+when a release is tagged; every signing request is approved by hand. Each release's notes say
+whether its files are signed. How it is set up: `.signpath/README.md`.
+
+### Privacy
+
+This program will not transfer any information to other networked systems unless specifically
+requested by the user or the person installing or operating it. key2isaac has no network code at
+all: the setup utility only works on this computer's devices and the game folder, and the DLL
+only reads the player keyboards.
+
 ## License
 
 MIT. The repository contains no game code or assets: only addresses and descriptions of how

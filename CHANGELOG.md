@@ -9,6 +9,8 @@
   supported, it now says which versions are.
 - The release notes and the `README.txt` in the zip list the game versions the release works
   with.
+- Releases are ready to be code-signed by SignPath Foundation (see the README's code signing
+  policy); each release's notes say whether its files are signed.
 
 ## 0.2.0 - 2026-12-02
 
