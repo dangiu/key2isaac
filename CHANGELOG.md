@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 - 2026-12-04
+
+The setup and the game DLL ship side by side, ready for code signing.
 
 - key2isaac now comes as a zip with `key2isaac.exe` and `xinput1_4.dll` side by side. Extract
   the whole zip and run `key2isaac.exe` from there: it installs the `xinput1_4.dll` next to it,
@@ -11,6 +13,10 @@
   with.
 - Releases are ready to be code-signed by SignPath Foundation (see the README's code signing
   policy); each release's notes say whether its files are signed.
+- The README has a manual installation section, for setting up without `key2isaac.exe`: copy
+  the DLL by hand and put WinUSB on the keyboard with Zadig.
+
+If you installed 0.2.0, step 1 shows **Update**: click it so the game has the DLL of this version.
 
 ## 0.2.0 - 2026-12-02
 
