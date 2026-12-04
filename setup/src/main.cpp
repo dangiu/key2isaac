@@ -47,6 +47,7 @@ struct App
     std::wstring targetId, targetName;  // the keyboard being added
     std::vector<UsbDeviceInfo> keyboards;
     std::wstring folder;
+    DllInfo packaged;  // the xinput1_4.dll next to this exe
     GameStatus game;
 } g;
 
@@ -204,7 +205,11 @@ void Layout()
     for (int i = 0; i < 3; i++) ListView_SetColumnWidth(g.list, i, S(cols[i]));
 }
 
-bool ModUpToDate() { return g.game.modInstalled && g.game.modVersion == KEY2ISAAC_VERSION_W; }
+// The version Install puts in the game: the packaged DLL's (this exe's own if the DLL is missing,
+// which the status line reports).
+std::wstring AvailableVersion() { return g.packaged.version.empty() ? KEY2ISAAC_VERSION_W : g.packaged.version; }
+
+bool ModUpToDate() { return g.game.modInstalled && g.game.modVersion == AvailableVersion(); }
 
 void UpdateSteps()
 {
@@ -223,7 +228,7 @@ void UpdateButtons()
     EnableWindow(g.add, idle);
     EnableWindow(g.giveBack, idle && ListView_GetNextItem(g.list, -1, LVNI_SELECTED) >= 0);
     EnableWindow(g.changeFolder, idle);
-    EnableWindow(g.install, idle && g.game.gameFound);
+    EnableWindow(g.install, idle && g.game.gameFound && !g.packaged.version.empty());
     EnableWindow(g.remove, idle && g.game.modInstalled);
     SetText(g.install, ModUpToDate() ? L"Reinstall" : g.game.modInstalled ? L"Update" : L"Install into the game");
     UpdateSteps();
@@ -251,19 +256,23 @@ void RefreshKeyboards()
 
 void RefreshGame()
 {
-    g.game = GetGameStatus(g.folder);
+    g.packaged = PackagedDll();
+    g.game = GetGameStatus(g.folder, g.packaged);
     SetText(g.folderText, g.game.gameFound ? g.folder : L"Isaac not found. Choose the folder that has isaac-ng.exe in it.");
     std::wstring text;
+    if (g.packaged.version.empty())
+        text = kPackagedDllMissing;
+    else if (g.game.gameFound)
+        text = g.game.gameBuild.empty()
+            ? L"This game version is not supported yet. key2isaac supports " + SupportedBuildNames(g.packaged) + L"."
+            : L"Game version: " + g.game.gameBuild + L" (supported).";
     if (g.game.gameFound)
     {
-        text = g.game.gameBuild.empty()
-            ? L"This version of the game is not supported yet: the mod would stay inactive until key2isaac is updated."
-            : L"Game version: " + g.game.gameBuild + L" (supported).";
         text += L"\n";
         if (ModUpToDate())
             text += L"key2isaac " + g.game.modVersion + L" is installed.";
         else if (g.game.modInstalled)
-            text += L"key2isaac " + g.game.modVersion + L" is installed; this is " KEY2ISAAC_VERSION_W L". Update it.";
+            text += L"key2isaac " + g.game.modVersion + L" is installed; this is " + AvailableVersion() + L". Update it.";
         else if (g.game.otherDllPresent)
             text += L"Another xinput1_4.dll is in the game folder (from another mod?). Installing keeps it as a backup.";
         else
@@ -552,8 +561,8 @@ void ChangeFolder()
 void InstallIntoGame()
 {
     if (g.game.gameBuild.empty() &&
-        Ask(L"This version of the game is not supported yet. The mod would only pass controller input through "
-            L"and do nothing else. Install anyway?") != IDYES)
+        Ask(L"This version of the game is not supported yet (key2isaac supports " + SupportedBuildNames(g.packaged) +
+            L"). The mod would only pass controller input through and do nothing else. Install anyway?") != IDYES)
         return;
     std::wstring message;
     bool ok = InstallMod(g.folder, &message);
@@ -691,6 +700,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, wchar_t*, int show)
 {
+    // DLLs loaded at run time come from System32 only, never from this exe's folder, which holds
+    // the game's 32-bit xinput1_4.dll (and, being a download folder, whatever else is there).
+    SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     INITCOMMONCONTROLSEX icc = { sizeof icc, ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES };
     InitCommonControlsEx(&icc);

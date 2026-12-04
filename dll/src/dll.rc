@@ -1,5 +1,15 @@
 #include <winver.h>
+#include "../../common/dll_info.h"
 #include "../../common/version.h"
+#include "game_builds.h"
+
+// The game builds this DLL supports, for the setup utility (format in common/dll_info.h).
+#define KEY2ISAAC_GAME_BUILD_RES(name, ts, size, m, mv, kv, kbv, rv, on, dc, rc, w, ki, ku, ad) ts##L, size##L, name "\0",
+KEY2ISAAC_RES_GAME_BUILDS RCDATA
+BEGIN
+    KEY2ISAAC_GAME_BUILDS(KEY2ISAAC_GAME_BUILD_RES)
+    0L
+END
 
 // The setup utility recognises its DLL in the game folder by ProductName and compares FileVersion.
 VS_VERSION_INFO VERSIONINFO

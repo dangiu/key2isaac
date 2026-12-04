@@ -1,12 +1,12 @@
 # Porting the DLL to a new game build
 
 A game update moves every address, so `xinput1_4.dll` stops touching the game (it logs
-"unknown game build" and only forwards XInput). Each value in `kGameBuilds` (`common/game_builds.h`)
+"unknown game build" and only forwards XInput). Each value in `KEY2ISAAC_GAME_BUILDS` (`dll/src/game_builds.h`)
 has to be found again in the new `isaac-ng.exe`. The class names, the construction sequence and
 the shape of the functions rarely change, so each value is found from one of them, not from
 the old address. `input-internals.md` describes the v1.9.7 internals these steps rely on.
 
-All addresses below are Ghidra addresses (image base 0x400000); `kGameBuilds` stores
+All addresses below are Ghidra addresses (image base 0x400000); the build list stores
 **RVAs = address - 0x400000**, because the exe is ASLR-enabled.
 
 ## 0. Tools
@@ -69,8 +69,10 @@ update the constant too:
 
 ## 3. Add the build and test
 
-1. Add a new entry to `kGameBuilds` (keep the old ones: players update at different times).
-2. `build.ps1`, then `bin\tools\offline_test.exe bin\dll\xinput1_4.dll <new isaac-ng.exe>`. It
+1. Add a new `X(...)` line to `KEY2ISAAC_GAME_BUILDS` (keep the old ones: players update at
+   different times). The name is what users see, in the setup utility and the release notes.
+   Nothing else needs to change: the setup utility reads the list from the DLL.
+2. `build.ps1`, then `bin\tools\offline_test.exe bin\xinput1_4.dll <new isaac-ng.exe>`. It
    maps the exe at a random base and checks the RTTI names and vtable slots at every RVA.
 3. Install, run the game, read `key2isaac.log` in the game folder: "added keyboard 2", "the
    game is updating keyboard 2 every frame", "keyboard 2 is active" after a key press. Then

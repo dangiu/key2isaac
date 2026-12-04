@@ -1,7 +1,7 @@
 #pragma once
 
-// One version for the DLL and the setup utility: the utility installs the DLL it carries, and
-// compares this against the installed DLL's version resource.
+// One version for the DLL and the setup utility, released together in one zip. The utility
+// compares the version resource of the DLL next to it with the one installed in the game.
 #define KEY2ISAAC_VERSION "0.2.0"
 #define KEY2ISAAC_VERSION_W L"0.2.0"
 #define KEY2ISAAC_VERSION_NUM 0, 2, 0, 0

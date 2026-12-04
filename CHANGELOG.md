@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- key2isaac now comes as a zip with `key2isaac.exe` and `xinput1_4.dll` side by side. Extract
+  the whole zip and run `key2isaac.exe` from there: it installs the `xinput1_4.dll` next to it,
+  and says so if that file is missing.
+- The setup reads the game versions it supports from that DLL. When your game version is not
+  supported, it now says which versions are.
+- The release notes and the `README.txt` in the zip list the game versions the release works
+  with.
+
 ## 0.2.0 - 2026-12-02
 
 A simpler setup window.

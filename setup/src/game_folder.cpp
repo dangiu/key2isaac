@@ -4,9 +4,7 @@
 #include <string.h>
 #include <vector>
 
-#include "../../common/game_builds.h"
-#include "../../common/version.h"
-#include "resource.h"
+#include "../../common/dll_info.h"
 
 namespace {
 
@@ -69,25 +67,16 @@ std::vector<std::wstring> SteamLibraries()
     return libs;
 }
 
-// FileVersion of our DLL, or empty if the file is not ours.
-std::wstring OurDllVersion(const std::wstring& path)
+std::wstring PackagedDllPath()
 {
-    DWORD handle = 0, size = GetFileVersionInfoSizeW(path.c_str(), &handle);
-    if (!size) return L"";
-    std::vector<uint8_t> data(size);
-    if (!GetFileVersionInfoW(path.c_str(), 0, size, data.data())) return L"";
-    wchar_t* product = nullptr;
-    wchar_t* version = nullptr;
-    UINT len = 0;
-    if (!VerQueryValueW(data.data(), L"\\StringFileInfo\\040904b0\\ProductName", (void**)&product, &len) ||
-        wcscmp(product, L"key2isaac") != 0)
-        return L"";
-    if (!VerQueryValueW(data.data(), L"\\StringFileInfo\\040904b0\\FileVersion", (void**)&version, &len)) return L"?";
-    return version;
+    wchar_t exe[MAX_PATH * 2] = {};
+    DWORD n = GetModuleFileNameW(nullptr, exe, ARRAYSIZE(exe));
+    std::wstring folder(exe, n);
+    return folder.substr(0, folder.find_last_of(L'\\')) + kDll;
 }
 
-// The game build, from isaac-ng.exe's PE header.
-std::wstring GameBuildName(const std::wstring& folder)
+// The game build, from isaac-ng.exe's PE header, if the packaged DLL supports it.
+std::wstring GameBuildName(const std::wstring& folder, const DllInfo& packaged)
 {
     HANDLE f = CreateFileW((folder + L"\\isaac-ng.exe").c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
                            nullptr, OPEN_EXISTING, 0, nullptr);
@@ -102,33 +91,49 @@ std::wstring GameBuildName(const std::wstring& folder)
         return L"";
     auto nt = (const IMAGE_NT_HEADERS32*)(head + dos->e_lfanew);
     if (nt->Signature != IMAGE_NT_SIGNATURE || nt->FileHeader.Machine != IMAGE_FILE_MACHINE_I386) return L"";
-    const GameBuild* b = FindGameBuild(nt->FileHeader.TimeDateStamp, nt->OptionalHeader.SizeOfImage);
-    return b ? Utf8ToWide(b->name) : L"";
+    const SupportedBuild* b = FindSupportedBuild(packaged, nt->FileHeader.TimeDateStamp, nt->OptionalHeader.SizeOfImage);
+    return b ? b->name : L"";
 }
 
-bool WriteEmbeddedDll(const std::wstring& path, std::wstring* message)
+bool ReadWholeFile(const std::wstring& path, std::vector<uint8_t>* bytes)
 {
-    HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(IDR_GAME_DLL), RT_RCDATA);
-    HGLOBAL loaded = res ? LoadResource(nullptr, res) : nullptr;
-    const void* bytes = loaded ? LockResource(loaded) : nullptr;
-    DWORD size = res ? SizeofResource(nullptr, res) : 0;
-    if (!bytes || !size) { *message = L"This copy of key2isaac does not carry the game DLL (broken build?)."; return false; }
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER size = {};
+    DWORD got = 0;
+    bool ok = GetFileSizeEx(f, &size) && size.QuadPart > 0 && size.QuadPart < (64 << 20);
+    if (ok)
+    {
+        bytes->resize((size_t)size.QuadPart);
+        ok = ReadFile(f, bytes->data(), (DWORD)bytes->size(), &got, nullptr) && got == bytes->size();
+    }
+    CloseHandle(f);
+    return ok;
+}
 
+// Writes the bytes of the DLL rather than copying the file: CopyFile would also copy its
+// Zone.Identifier stream (the "downloaded from the internet" mark it got from the zip).
+bool WriteDll(const std::wstring& path, const std::vector<uint8_t>& bytes, std::wstring* message)
+{
     std::wstring temp = path + L".new";
     HANDLE f = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE) { *message = L"Cannot write to the game folder."; return false; }
     DWORD written = 0;
-    BOOL ok = WriteFile(f, bytes, size, &written, nullptr) && written == size;
+    BOOL ok = WriteFile(f, bytes.data(), (DWORD)bytes.size(), &written, nullptr) && written == bytes.size();
     CloseHandle(f);
     if (ok && MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) return true;
+    DWORD error = GetLastError();
     DeleteFileW(temp.c_str());
-    *message = GetLastError() == ERROR_ACCESS_DENIED || GetLastError() == ERROR_SHARING_VIOLATION
+    *message = error == ERROR_ACCESS_DENIED || error == ERROR_SHARING_VIOLATION
         ? L"The DLL in the game folder is in use. Close the game and try again."
         : L"Cannot write the DLL into the game folder.";
     return false;
 }
 
 }  // namespace
+
+const wchar_t kPackagedDllMissing[] =
+    L"xinput1_4.dll is not next to key2isaac.exe. Extract the whole zip, then run it from there.";
 
 bool IsGameFolder(const std::wstring& folder) { return !folder.empty() && Exists(folder + L"\\isaac-ng.exe"); }
 
@@ -150,16 +155,18 @@ void SaveGameFolder(const std::wstring& folder)
                     (DWORD)((folder.size() + 1) * sizeof(wchar_t)));
 }
 
-GameStatus GetGameStatus(const std::wstring& folder)
+DllInfo PackagedDll() { return ReadDllInfo(PackagedDllPath()); }
+
+GameStatus GetGameStatus(const std::wstring& folder, const DllInfo& packaged)
 {
     GameStatus s;
     s.gameFound = IsGameFolder(folder);
     if (!s.gameFound) return s;
-    s.gameBuild = GameBuildName(folder);
+    s.gameBuild = GameBuildName(folder, packaged);
     std::wstring dll = folder + kDll;
     if (Exists(dll))
     {
-        s.modVersion = OurDllVersion(dll);
+        s.modVersion = ReadDllInfo(dll).version;
         s.modInstalled = !s.modVersion.empty();
         s.otherDllPresent = !s.modInstalled;
     }
@@ -168,7 +175,14 @@ GameStatus GetGameStatus(const std::wstring& folder)
 
 bool InstallMod(const std::wstring& folder, std::wstring* message)
 {
-    GameStatus s = GetGameStatus(folder);
+    std::wstring source = PackagedDllPath();
+    std::vector<uint8_t> bytes;
+    if (ReadDllInfo(source).version.empty() || !ReadWholeFile(source, &bytes))
+    {
+        *message = kPackagedDllMissing;
+        return false;
+    }
+    GameStatus s = GetGameStatus(folder, DllInfo{});
     if (!s.gameFound) { *message = L"isaac-ng.exe is not in that folder."; return false; }
     std::wstring dll = folder + kDll, backup = folder + kBackup;
     if (s.otherDllPresent && !MoveFileExW(dll.c_str(), backup.c_str(), MOVEFILE_REPLACE_EXISTING))
@@ -176,7 +190,7 @@ bool InstallMod(const std::wstring& folder, std::wstring* message)
         *message = L"Cannot move the existing xinput1_4.dll aside. Close the game and try again.";
         return false;
     }
-    if (!WriteEmbeddedDll(dll, message))
+    if (!WriteDll(dll, bytes, message))
     {
         if (s.otherDllPresent) MoveFileExW(backup.c_str(), dll.c_str(), 0);
         return false;
@@ -189,7 +203,7 @@ bool InstallMod(const std::wstring& folder, std::wstring* message)
 
 bool RemoveMod(const std::wstring& folder, std::wstring* message)
 {
-    GameStatus s = GetGameStatus(folder);
+    GameStatus s = GetGameStatus(folder, DllInfo{});
     std::wstring dll = folder + kDll, backup = folder + kBackup;
     if (!s.modInstalled) { *message = L"key2isaac is not installed in this folder."; return true; }
     if (!DeleteFileW(dll.c_str()))

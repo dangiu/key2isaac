@@ -1,14 +1,18 @@
 # The game DLL (`xinput1_4.dll`)
 
 32-bit, like the game. The setup utility installs it into the game folder. To install by hand,
-copy `bin\dll\xinput1_4.dll` next to `isaac-ng.exe`; to uninstall, delete it.
+copy `bin\xinput1_4.dll` next to `isaac-ng.exe`; to uninstall, delete it.
+
+It carries the list of game builds it supports as a resource (built from `src/game_builds.h` by
+`src/dll.rc`), next to its version resource. The setup utility reads both without loading the
+DLL, to tell the user whether their game is supported and whether the installed DLL is current.
 
 ## What it does
 
 1. The game loads XInput by name while it sets up input (`XInput1_4.dll` first), and xinput1_4
    is not a KnownDLL, so the copy in the game folder is loaded. Every XInput call, including the
    undocumented ones loaded by ordinal, is forwarded to the system's `xinput1_4.dll`.
-2. A worker thread checks the exe is a build it knows (`common/game_builds.h`): timestamp,
+2. A worker thread checks the exe is a build it knows (`src/game_builds.h`): timestamp,
    size, RTTI class names and vtable contents. For anything else it only forwards XInput.
 3. It waits for the game's input manager to finish initialising, then every 2 seconds looks for
    player keyboards: USB devices on WinUSB whose configuration descriptor (read through the hub,

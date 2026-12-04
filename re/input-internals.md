@@ -71,7 +71,7 @@ REPENTOGON code is used in this project.
   Keyboard Update vt[30] FUN_00a8c940: +0x4cd -> +0x62a, +0x370 (live) -> +0x4cd, returns 1.
   list nodes 0x10 bytes. Dtor FUN_00a8c6e0 deletes 0x798.
 - Exe is ASLR (DYNAMIC_BASE): use RVA = address - 0x400000. PE TimeDateStamp 0x6B0775BF, SizeOfImage 0x954000.
-- Implementation: `dll/src/game.cpp`, build table `common/game_builds.h`.
+- Implementation: `dll/src/game.cpp`, build table `dll/src/game_builds.h`.
 
 ## Code that bypasses the device list (in-game test 2026-11-29: restart / exit fail on keyboard 2)
 - Functions reading the global keyboard handle 0x00c80088 directly (= keyboard 1 only):

@@ -23,7 +23,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "../../common/game_builds.h"
+#include "game_builds.h"
 #include "../../common/version.h"
 #include "key_state.h"
 #include "log.h"

@@ -1,21 +1,55 @@
 // Offline checks, no game running:
-//   1. loads xinput1_4.dll into this (non-Isaac) process: all exports exist, and XInput calls go
+//   1. reads the DLL's version and game-builds resources the way the setup utility does: they
+//      match common/version.h and dll/src/game_builds.h;
+//   2. loads xinput1_4.dll into this (non-Isaac) process: all exports exist, and XInput calls go
 //      through to the system DLL;
-//   2. if an isaac-ng.exe is given, maps it as an image and runs the DLL's build/RTTI/vtable check
-//      on it. CI has no game exe, so it runs step 1 only.
+//   3. if an isaac-ng.exe is given, maps it as an image and runs the DLL's build/RTTI/vtable check
+//      on it. CI has no game exe, so it skips this one.
 //   offline_test.exe <xinput1_4.dll> [isaac-ng.exe]
+//
+//   offline_test.exe --builds <xinput1_4.dll>
+// prints the game versions the DLL supports, one per line (CI puts them in the release).
 #include <windows.h>
 #include <xinput.h>
 #include <stdio.h>
 
+#include "../../common/dll_info.h"
+#include "../../common/version.h"
 #include "../src/game.h"
+#include "../src/game_builds.h"
 
 void Log(const char*, ...) {}  // game.cpp logs; nothing to log to here
 
 int wmain(int argc, wchar_t** argv)
 {
-    if (argc < 2) { printf("usage: offline_test <xinput1_4.dll> [isaac-ng.exe]\n"); return 2; }
+    if (argc == 3 && wcscmp(argv[1], L"--builds") == 0)
+    {
+        DllInfo info = ReadDllInfo(argv[2]);
+        for (const SupportedBuild& b : info.builds)
+        {
+            char name[256];
+            WideCharToMultiByte(CP_UTF8, 0, b.name.c_str(), -1, name, sizeof name, nullptr, nullptr);
+            printf("%s\n", name);
+        }
+        return info.builds.empty() ? 1 : 0;
+    }
+    if (argc < 2) { printf("usage: offline_test <xinput1_4.dll> [isaac-ng.exe] | --builds <xinput1_4.dll>\n"); return 2; }
     int failures = 0;
+
+    // What the setup utility reads from the DLL without loading it
+    DllInfo info = ReadDllInfo(argv[1]);
+    bool sameVersion = info.version == KEY2ISAAC_VERSION_W;
+    bool sameBuilds = info.builds.size() == ARRAYSIZE(kGameBuilds);
+    for (size_t i = 0; sameBuilds && i < info.builds.size(); i++)
+    {
+        wchar_t name[256];
+        MultiByteToWideChar(CP_UTF8, 0, kGameBuilds[i].name, -1, name, ARRAYSIZE(name));
+        sameBuilds = info.builds[i].name == name && info.builds[i].timeDateStamp == kGameBuilds[i].timeDateStamp &&
+                     info.builds[i].sizeOfImage == kGameBuilds[i].sizeOfImage;
+    }
+    printf("%s version resource: %ls\n", sameVersion ? "PASS" : "FAIL", info.version.c_str());
+    printf("%s game builds resource: %ls\n", sameBuilds ? "PASS" : "FAIL", SupportedBuildNames(info).c_str());
+    failures += !sameVersion + !sameBuilds;
 
     HMODULE proxy = LoadLibraryW(argv[1]);
     if (!proxy) { printf("FAIL load %ls: %lu\n", argv[1], GetLastError()); return 1; }

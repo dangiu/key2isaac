@@ -1,8 +1,9 @@
 # Builds and tests on master, on pull requests into master, and on demand ("Run workflow",
 # any branch). Pushes to other branches (develop) do not run it.
 # A version tag (v0.1.0, matching common/version.h) also builds a draft GitHub release with
-# key2isaac.exe, xinput1_4.dll and their SHA-256 checksums; its notes are the version's section
-# of CHANGELOG.md.
+# key2isaac-<version>.zip (key2isaac.exe, xinput1_4.dll, README.txt) and SHA-256 checksums. Its
+# notes list the game versions the DLL supports (read from the DLL itself), then the version's
+# section of CHANGELOG.md.
 name: build
 
 on:
@@ -33,18 +34,27 @@ jobs:
       - name: Test
         shell: pwsh
         run: |
-          # No game exe in CI: the offline test checks the exports and XInput forwarding only.
-          ./bin/tools/offline_test.exe bin/dll/xinput1_4.dll
+          # No game exe in CI: the offline test checks the DLL's resources, exports and XInput
+          # forwarding, not the offsets.
+          ./bin/tools/offline_test.exe bin/xinput1_4.dll
           if ($LASTEXITCODE -ne 0) { exit 1 }
           ./bin/tools/usbtest.exe --list
           if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Game versions the DLL supports
+        shell: pwsh
+        run: |
+          ./bin/tools/offline_test.exe --builds bin/xinput1_4.dll | Set-Content bin/game-versions.txt -Encoding utf8
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-Content bin/game-versions.txt
 
       - uses: actions/upload-artifact@v4
         with:
           name: key2isaac
           path: |
             bin/key2isaac.exe
-            bin/dll/xinput1_4.dll
+            bin/xinput1_4.dll
+            bin/game-versions.txt
           if-no-files-found: error
 
   release:
@@ -70,10 +80,34 @@ jobs:
           if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME does not match KEY2ISAAC_VERSION $v in common/version.h" }
           "VERSION=$v" | Out-File -Append $env:GITHUB_ENV
 
+      # Code signing goes here, before the zip: key2isaac.exe and xinput1_4.dll are separate files,
+      # so one signing request covers both.
+
+      - name: Zip
+        shell: pwsh
+        run: |
+          $games = (Get-Content dist/game-versions.txt | Where-Object { $_ }) -join ", "
+          if (-not $games) { throw "dist/game-versions.txt lists no game versions" }
+          "GAMES=$games" | Out-File -Append $env:GITHUB_ENV
+          New-Item -ItemType Directory dist/zip | Out-Null
+          Copy-Item dist/key2isaac.exe, dist/xinput1_4.dll dist/zip/
+          @(
+            "key2isaac $($env:VERSION): more keyboards for local co-op in The Binding of Isaac: Repentance+."
+            ""
+            "Works with: $games."
+            ""
+            "Extract all the files, keep them together, and run key2isaac.exe. It installs"
+            "xinput1_4.dll into the game and sets up the player keyboards."
+            ""
+            "https://github.com/$env:GITHUB_REPOSITORY"
+          ) | Set-Content dist/zip/README.txt -Encoding utf8
+          Compress-Archive dist/zip/* "dist/key2isaac-$env:VERSION.zip"
+
       - name: Checksums
         shell: pwsh
         run: |
-          Get-FileHash dist/key2isaac.exe, dist/dll/xinput1_4.dll -Algorithm SHA256 |
+          # The zip, and the two programs in it
+          Get-FileHash "dist/key2isaac-$env:VERSION.zip", dist/key2isaac.exe, dist/xinput1_4.dll -Algorithm SHA256 |
             ForEach-Object { "{0}  {1}" -f $_.Hash.ToLower(), (Split-Path $_.Path -Leaf) } |
             Set-Content dist/SHA256SUMS.txt -Encoding ascii
           Get-Content dist/SHA256SUMS.txt
@@ -83,8 +117,9 @@ jobs:
         if: ${{ !github.event.repository.private }}
         with:
           subject-path: |
+            dist/key2isaac-${{ env.VERSION }}.zip
             dist/key2isaac.exe
-            dist/dll/xinput1_4.dll
+            dist/xinput1_4.dll
 
       - name: Release notes from CHANGELOG.md
         shell: pwsh
@@ -101,7 +136,9 @@ jobs:
           }
           $text = ($notes -join "`n").Trim()
           if (-not $text) { throw "CHANGELOG.md has no section for $env:VERSION" }
-          $text | Set-Content dist/NOTES.md -Encoding utf8
+          $head = "**Works with:** $env:GAMES`n`n" +
+                  "Download ``key2isaac-$env:VERSION.zip``, extract it, and run ``key2isaac.exe`` (keep ``xinput1_4.dll`` next to it)."
+          "$head`n`n$text" | Set-Content dist/NOTES.md -Encoding utf8
           Get-Content dist/NOTES.md
 
       - name: Draft release
@@ -109,5 +146,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create $env:GITHUB_REF_NAME dist/key2isaac.exe dist/dll/xinput1_4.dll dist/SHA256SUMS.txt `
+          gh release create $env:GITHUB_REF_NAME "dist/key2isaac-$env:VERSION.zip" dist/SHA256SUMS.txt `
             --repo $env:GITHUB_REPOSITORY --title "key2isaac $env:VERSION" --notes-file dist/NOTES.md --generate-notes --draft
